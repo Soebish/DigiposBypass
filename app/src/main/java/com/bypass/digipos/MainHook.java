@@ -1,12 +1,7 @@
 package com.bypass.digipos;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.os.Bundle;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.TextView;
-
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -20,108 +15,108 @@ public class MainHook implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(final LoadPackageParam lpparam) throws Throwable {
         if (!lpparam.packageName.equals(TARGET_PKG)) return;
-        XposedBridge.log("=== Digipos Bypass v5 (Smart Dialog Detection) ===");
+        XposedBridge.log("=== Digipos API Spoof v6 (Okio) ===");
 
         try {
             XposedHelpers.findAndHookMethod("android.app.Activity", lpparam.classLoader, "onCreate", Bundle.class, new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    Activity activity = (Activity) param.thisObject;
-                    if (activity.getClass().getName().contains("LoginActivity") && !isHooked) {
+                    Activity act = (Activity) param.thisObject;
+                    if (act.getClass().getName().contains("LoginActivity") && !isHooked) {
                         isHooked = true;
-                        XposedBridge.log("ClassLoader didapat dari LoginActivity");
-                        hookDialogs(activity.getClassLoader());
+                        XposedBridge.log("ClassLoader asli didapat");
+                        hookNetwork(act.getClassLoader());
                     }
                 }
             });
         } catch (Throwable t) {
-            XposedBridge.log("Gagal hook Activity: " + t.getMessage());
+            XposedBridge.log("Hook Activity gagal: " + t.getMessage());
         }
     }
 
-    private void hookDialogs(ClassLoader cl) {
+    private void hookNetwork(ClassLoader cl) {
+        // 1. Coba okio.Buffer.readUtf8 - library inti OkHttp, biasanya tidak diobfuscate
         try {
-            Class<?> baseDialog = XposedHelpers.findClass("android.app.Dialog", cl);
-            XposedBridge.hookAllMethods(baseDialog, "show", new XC_MethodHook() {
+            Class<?> buf = XposedHelpers.findClass("okio.Buffer", cl);
+            XposedBridge.hookAllMethods(buf, "readUtf8", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    Dialog dialog = (Dialog) param.thisObject;
-                    String clsName = dialog.getClass().getName();
-                    
-                    // Ambil semua teks dalam dialog
-                    String allText = "";
-                    try {
-                        View decor = dialog.getWindow() != null ? dialog.getWindow().getDecorView() : null;
-                        if (decor != null) allText = collectText(decor).toLowerCase();
-                    } catch (Throwable ignored) {}
-                    
-                    XposedBridge.log("Dialog: " + clsName + " | Text: " + truncate(allText, 300));
-                    
-                    // HANYA klik jika dialog berisi teks tentang update/versi
-                    boolean isUpdateDialog = allText.contains("versi") 
-                        || allText.contains("update") 
-                        || allText.contains("perbarui")
-                        || allText.contains("terbaru")
-                        || allText.contains("version");
-                    
-                    if (isUpdateDialog) {
-                        XposedBridge.log(">>> INI DIALOG UPDATE! Auto-klik OK...");
-                        // Delay sedikit agar dialog selesai dirender
-                        final Dialog d = dialog;
-                        new Thread(new Runnable() {
-                            public void run() {
-                                try { Thread.sleep(300); } catch (Exception e) {}
-                                try {
-                                    View decor = d.getWindow().getDecorView();
-                                    View ok = findClickableOk(decor);
-                                    if (ok != null) {
-                                        XposedBridge.log(">>> Klik OK pada " + ok.getClass().getName());
-                                        d.dismiss(); // Tutup tanpa trigger side effect
-                                    }
-                                } catch (Throwable t) {
-                                    XposedBridge.log("Error dismiss: " + t.getMessage());
-                                }
-                            }
-                        }).start();
+                    String r = (String) param.getResult();
+                    if (r == null || r.length() < 20) return;
+                    if (!r.startsWith("{") && !r.startsWith("[")) return;
+                    XposedBridge.log("okio.Buffer.readUtf8: " + truncate(r, 2000));
+                    String mod = modifyJson(r);
+                    if (!mod.equals(r)) {
+                        XposedBridge.log(">>> MODIFIED: " + truncate(mod, 2000));
+                        param.setResult(mod);
                     }
                 }
             });
-        } catch (Throwable t) {
-            XposedBridge.log("Gagal hook Dialog: " + t.getMessage());
-        }
-    }
+            XposedBridge.log("✓ Hooked okio.Buffer.readUtf8");
+        } catch (Throwable t) { XposedBridge.log("✗ okio.Buffer: " + t.getMessage()); }
 
-    private String collectText(View v) {
-        StringBuilder sb = new StringBuilder();
-        if (v instanceof TextView) {
-            CharSequence t = ((TextView) v).getText();
-            if (t != null) sb.append(t).append(" ");
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) v;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                sb.append(collectText(vg.getChildAt(i)));
-            }
-        }
-        return sb.toString();
-    }
+        // 2. Coba okio.RealBufferedSource.readString
+        try {
+            Class<?> rbs = XposedHelpers.findClass("okio.RealBufferedSource", cl);
+            XposedBridge.hookAllMethods(rbs, "readString", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    String r = (String) param.getResult();
+                    if (r == null || r.length() < 20) return;
+                    if (!r.startsWith("{") && !r.startsWith("[")) return;
+                    XposedBridge.log("okio.RealBufferedSource.readString: " + truncate(r, 2000));
+                    String mod = modifyJson(r);
+                    if (!mod.equals(r)) {
+                        XposedBridge.log(">>> MODIFIED: " + truncate(mod, 2000));
+                        param.setResult(mod);
+                    }
+                }
+            });
+            XposedBridge.log("✓ Hooked okio.RealBufferedSource.readString");
+        } catch (Throwable t) { XposedBridge.log("✗ okio.RealBufferedSource: " + t.getMessage()); }
 
-    private View findClickableOk(View root) {
-        if (root instanceof TextView) {
-            CharSequence t = ((TextView) root).getText();
-            if (t != null && t.toString().trim().equalsIgnoreCase("OK")) return root;
-        }
-        if (root instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) root;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                View found = findClickableOk(vg.getChildAt(i));
-                if (found != null) return found;
-            }
-        }
-        return null;
+        // 3. Coba okio.BufferedSource (interface)
+        try {
+            Class<?> bs = XposedHelpers.findClass("okio.BufferedSource", cl);
+            XposedBridge.hookAllMethods(bs, "readUtf8", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    String r = (String) param.getResult();
+                    if (r == null || r.length() < 20) return;
+                    if (!r.startsWith("{") && !r.startsWith("[")) return;
+                    XposedBridge.log("okio.BufferedSource.readUtf8: " + truncate(r, 2000));
+                    String mod = modifyJson(r);
+                    if (!mod.equals(r)) {
+                        XposedBridge.log(">>> MODIFIED: " + truncate(mod, 2000));
+                        param.setResult(mod);
+                    }
+                }
+            });
+            XposedBridge.log("✓ Hooked okio.BufferedSource.readUtf8");
+        } catch (Throwable t) { XposedBridge.log("✗ okio.BufferedSource: " + t.getMessage()); }
     }
 
     private String truncate(String s, int len) {
         return s.length() > len ? s.substring(0, len) + "..." : s;
+    }
+
+    private String modifyJson(String s) {
+        return s
+            .replaceAll("\"force_update\"\\s*:\\s*true", "\"force_update\":false")
+            .replaceAll("\"forceUpdate\"\\s*:\\s*true", "\"forceUpdate\":false")
+            .replaceAll("\"update_required\"\\s*:\\s*true", "\"update_required\":false")
+            .replaceAll("\"updateRequired\"\\s*:\\s*true", "\"updateRequired\":false")
+            .replaceAll("\"must_update\"\\s*:\\s*true", "\"must_update\":false")
+            .replaceAll("\"mustUpdate\"\\s*:\\s*true", "\"mustUpdate\":false")
+            .replaceAll("\"is_update\"\\s*:\\s*true", "\"is_update\":false")
+            .replaceAll("\"isUpdate\"\\s*:\\s*true", "\"isUpdate\":false")
+            .replaceAll("\"is_force_update\"\\s*:\\s*true", "\"is_force_update\":false")
+            .replaceAll("\"isForceUpdate\"\\s*:\\s*true", "\"isForceUpdate\":false")
+            .replaceAll("\"version_valid\"\\s*:\\s*false", "\"version_valid\":true")
+            .replaceAll("\"versionValid\"\\s*:\\s*false", "\"versionValid\":true")
+            .replaceAll("\"is_version_valid\"\\s*:\\s*false", "\"is_version_valid\":true")
+            .replaceAll("\"valid\"\\s*:\\s*false", "\"valid\":true")
+            .replaceAll("\"min_version\"\\s*:\\s*\"[^\"]*\"", "\"min_version\":\"1.0.0\"")
+            .replaceAll("\"minVersion\"\\s*:\\s*\"[^\"]*\"", "\"minVersion\":\"1.0.0\"");
     }
 }
