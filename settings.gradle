@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Tambahkan repository Xposed resmi di sini
+        maven { url 'https://api.xposed.info/' }
     }
 }
 rootProject.name = "DigiposBypass"
