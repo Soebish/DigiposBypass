@@ -10,7 +10,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 public class MainHook implements IXposedHookLoadPackage {
     private static final String TARGET_PKG = "com.telkomsel.digipos.dsirevamp.telco";
     private static final String FAKE_VERSION_NAME = "1.17.0.0";
-    private static final long FAKE_VERSION_CODE = 999999L;
+    private static final int FAKE_VERSION_CODE = 999999;
 
     @Override
     public void handleLoadPackage(final LoadPackageParam lpparam) throws Throwable {
@@ -18,7 +18,6 @@ public class MainHook implements IXposedHookLoadPackage {
         
         XposedBridge.log("=== Digipos Version Spoof Active ===");
 
-        // Hook PackageManager untuk memalsukan versi aplikasi
         try {
             XposedHelpers.findAndHookMethod(
                 "android.app.ApplicationPackageManager", 
@@ -33,11 +32,9 @@ public class MainHook implements IXposedHookLoadPackage {
                         if (TARGET_PKG.equals(pkg)) {
                             PackageInfo info = (PackageInfo) param.getResult();
                             if (info != null) {
-                                XposedBridge.log("BYPASS: Spoofing versi dari " + info.versionName + " ke " + FAKE_VERSION_NAME);
+                                // Hanya spoof versionName dan versionCode standar
                                 info.versionName = FAKE_VERSION_NAME;
-                                info.versionCode = (int) FAKE_VERSION_CODE;
-                                // Untuk Android 9+
-                                XposedHelpers.setLongField(info, "longVersionCode", FAKE_VERSION_CODE);
+                                info.versionCode = FAKE_VERSION_CODE;
                             }
                         }
                     }
@@ -63,14 +60,13 @@ public class MainHook implements IXposedHookLoadPackage {
                             PackageInfo info = (PackageInfo) param.getResult();
                             if (info != null) {
                                 info.versionName = FAKE_VERSION_NAME;
-                                info.versionCode = (int) FAKE_VERSION_CODE;
-                                XposedHelpers.setLongField(info, "longVersionCode", FAKE_VERSION_CODE);
+                                info.versionCode = FAKE_VERSION_CODE;
                             }
                         }
                     }
                 }
             );
-        } catch (Throwable ignored) {} // Abaikan jika method ini tidak ada di Android versi HP Anda
+        } catch (Throwable ignored) {}
 
         XposedBridge.log("=== Hook Berhasil Terpasang ===");
     }
