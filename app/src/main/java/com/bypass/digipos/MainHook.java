@@ -1,5 +1,7 @@
 package com.bypass.digipos;
 
+import android.app.Activity;
+import android.os.Bundle;
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -8,63 +10,83 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 
 public class MainHook implements IXposedHookLoadPackage {
     private static final String TARGET_PKG = "com.telkomsel.digipos.dsirevamp.telco";
-    private boolean isHooked = false;
+    private static boolean isHooked = false;
 
     @Override
     public void handleLoadPackage(final LoadPackageParam lpparam) throws Throwable {
         if (!lpparam.packageName.equals(TARGET_PKG)) return;
         
-        XposedBridge.log("=== Digipos Bypass Active ===");
-        
-        // Hook semua ClassLoader untuk menangkap kelas DialogSingleButtonFragment saat dimuat
-        XposedBridge.hookAllMethods(ClassLoader.class, "loadClass", new XC_MethodHook() {
-            @Override
-            protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                if (param.getThrowable() != null) return;
-                if (param.args.length == 0 || !(param.args[0] instanceof String)) return;
-                
-                String className = (String) param.args[0];
-                if (className != null && className.contains("DialogSingleButton") && !isHooked) {
-                    Class<?> clazz = (Class<?>) param.getResult();
-                    if (clazz != null) {
+        XposedBridge.log("=== Digipos Bypass Active (v3) ===");
+
+        // Hook onCreate di Activity untuk mendapatkan ClassLoader asli
+        try {
+            XposedHelpers.findAndHookMethod("android.app.Activity", lpparam.classLoader, "onCreate", Bundle.class, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                    Activity activity = (Activity) param.thisObject;
+                    String actName = activity.getClass().getName();
+                    
+                    // Kita tunggu sampai LoginActivity terbuka
+                    if (actName.contains("LoginActivity") && !isHooked) {
                         isHooked = true;
-                        XposedBridge.log("Menemukan class target: " + className);
-                        hookTargetClass(clazz);
+                        ClassLoader realCL = activity.getClassLoader();
+                        XposedBridge.log("Dapat ClassLoader asli dari LoginActivity");
+                        
+                        // Pasang hook untuk dialog
+                        hookDialog(realCL, lpparam);
                     }
                 }
-            }
-        });
+            });
+        } catch (Throwable t) {
+            XposedBridge.log("Gagal hook Activity.onCreate: " + t.getMessage());
+        }
     }
 
-    private void hookTargetClass(Class<?> clazz) {
+    private void hookDialog(ClassLoader cl, LoadPackageParam lpparam) {
+        // 1. Coba hook kelas DialogSingleButtonFragment secara spesifik
         try {
-            // Hook method show() untuk mencegah dialog tampil
-            XposedBridge.hookAllMethods(clazz, "show", new XC_MethodHook() {
+            Class<?> dialogClass = XposedHelpers.findClass("id.co.dansmultipro.digipos.features.dsirevamp.login.presentation.view.DialogSingleButtonFragment", cl);
+            XposedBridge.log("BERHASIL menemukan kelas DialogSingleButtonFragment!");
+            
+            XposedBridge.hookAllMethods(dialogClass, "onStart", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    XposedBridge.log("BYPASS: Mencegat show() di " + clazz.getName());
-                    param.setResult(null);
-                }
-            });
-        } catch (Throwable t) {}
-
-        try {
-            // Hook method onStart() untuk langsung menutup dialog jika sudah terlanjur tampil
-            XposedBridge.hookAllMethods(clazz, "onStart", new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) {
-                    XposedBridge.log("BYPASS: Menutup onStart() di " + clazz.getName());
+                    XposedBridge.log("BYPASS: DialogSingleButtonFragment.onStart terpicu!");
                     try {
                         XposedHelpers.callMethod(param.thisObject, "dismissAllowingStateLoss");
                     } catch (Throwable e) {
-                        try {
-                            XposedHelpers.callMethod(param.thisObject, "dismiss");
-                        } catch (Throwable e2) {}
+                        try { XposedHelpers.callMethod(param.thisObject, "dismiss"); } catch (Throwable e2) {}
                     }
                 }
             });
-        } catch (Throwable t) {}
-        
-        XposedBridge.log("Hook berhasil dipasang untuk: " + clazz.getName());
+            
+            XposedBridge.hookAllMethods(dialogClass, "show", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    XposedBridge.log("BYPASS: DialogSingleButtonFragment.show terpicu!");
+                    param.setResult(null);
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log("Gagal hook kelas spesifik: " + t.getMessage());
+        }
+
+        // 2. Sebagai cadangan, hook SEMUA Dialog standar Android
+        try {
+            Class<?> baseDialog = XposedHelpers.findClass("android.app.Dialog", cl);
+            XposedBridge.hookAllMethods(baseDialog, "show", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    String name = param.thisObject.getClass().getName();
+                    XposedBridge.log("Dialog muncul: " + name);
+                    if (name.contains("DialogSingle") || name.contains("Update")) {
+                        XposedBridge.log("BYPASS: Mencegah Dialog muncul!");
+                        param.setResult(null);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log("Gagal hook Dialog cadangan: " + t.getMessage());
+        }
     }
 }
