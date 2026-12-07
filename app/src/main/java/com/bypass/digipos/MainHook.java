@@ -15,7 +15,7 @@ public class MainHook implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(final LoadPackageParam lpparam) throws Throwable {
         if (!lpparam.packageName.equals(TARGET_PKG)) return;
-        XposedBridge.log("=== Digipos API Spoof v6 (Okio) ===");
+        XposedBridge.log("=== Digipos Bypass v7 (JSON) ===");
 
         try {
             XposedHelpers.findAndHookMethod("android.app.Activity", lpparam.classLoader, "onCreate", Bundle.class, new XC_MethodHook() {
@@ -24,8 +24,8 @@ public class MainHook implements IXposedHookLoadPackage {
                     Activity act = (Activity) param.thisObject;
                     if (act.getClass().getName().contains("LoginActivity") && !isHooked) {
                         isHooked = true;
-                        XposedBridge.log("ClassLoader asli didapat");
-                        hookNetwork(act.getClassLoader());
+                        XposedBridge.log("ClassLoader didapat");
+                        hookJson(act.getClassLoader());
                     }
                 }
             });
@@ -34,66 +34,67 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
-    private void hookNetwork(ClassLoader cl) {
-        // 1. Coba okio.Buffer.readUtf8 - library inti OkHttp, biasanya tidak diobfuscate
+    private void hookJson(ClassLoader cl) {
+        // 1. Hook constructor JSONObject(String)
         try {
-            Class<?> buf = XposedHelpers.findClass("okio.Buffer", cl);
-            XposedBridge.hookAllMethods(buf, "readUtf8", new XC_MethodHook() {
+            XposedHelpers.findAndHookMethod("org.json.JSONObject", cl, "<init>", String.class, new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    String r = (String) param.getResult();
-                    if (r == null || r.length() < 20) return;
-                    if (!r.startsWith("{") && !r.startsWith("[")) return;
-                    XposedBridge.log("okio.Buffer.readUtf8: " + truncate(r, 2000));
-                    String mod = modifyJson(r);
-                    if (!mod.equals(r)) {
-                        XposedBridge.log(">>> MODIFIED: " + truncate(mod, 2000));
-                        param.setResult(mod);
-                    }
-                }
-            });
-            XposedBridge.log("✓ Hooked okio.Buffer.readUtf8");
-        } catch (Throwable t) { XposedBridge.log("✗ okio.Buffer: " + t.getMessage()); }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    String json = (String) param.args[0];
+                    if (json == null || json.length() < 20) return;
+                    if (!json.contains("version") && !json.contains("update") && !json.contains("force") && !json.contains("valid")) return;
 
-        // 2. Coba okio.RealBufferedSource.readString
-        try {
-            Class<?> rbs = XposedHelpers.findClass("okio.RealBufferedSource", cl);
-            XposedBridge.hookAllMethods(rbs, "readString", new XC_MethodHook() {
-                @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    String r = (String) param.getResult();
-                    if (r == null || r.length() < 20) return;
-                    if (!r.startsWith("{") && !r.startsWith("[")) return;
-                    XposedBridge.log("okio.RealBufferedSource.readString: " + truncate(r, 2000));
-                    String mod = modifyJson(r);
-                    if (!mod.equals(r)) {
-                        XposedBridge.log(">>> MODIFIED: " + truncate(mod, 2000));
-                        param.setResult(mod);
+                    XposedBridge.log("JSONObject created: " + truncate(json, 3000));
+                    String mod = modifyJson(json);
+                    if (!mod.equals(json)) {
+                        XposedBridge.log(">>> MODIFIED: " + truncate(mod, 3000));
+                        param.args[0] = mod;
                     }
                 }
             });
-            XposedBridge.log("✓ Hooked okio.RealBufferedSource.readString");
-        } catch (Throwable t) { XposedBridge.log("✗ okio.RealBufferedSource: " + t.getMessage()); }
+            XposedBridge.log("✓ Hooked JSONObject(String)");
+        } catch (Throwable t) { XposedBridge.log("✗ JSONObject(String): " + t.getMessage()); }
 
-        // 3. Coba okio.BufferedSource (interface)
+        // 2. Hook Gson.fromJson (jika aplikasi memakai Gson)
         try {
-            Class<?> bs = XposedHelpers.findClass("okio.BufferedSource", cl);
-            XposedBridge.hookAllMethods(bs, "readUtf8", new XC_MethodHook() {
+            XposedHelpers.findAndHookMethod("com.google.gson.Gson", cl, "fromJson", String.class, Class.class, new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    String r = (String) param.getResult();
-                    if (r == null || r.length() < 20) return;
-                    if (!r.startsWith("{") && !r.startsWith("[")) return;
-                    XposedBridge.log("okio.BufferedSource.readUtf8: " + truncate(r, 2000));
-                    String mod = modifyJson(r);
-                    if (!mod.equals(r)) {
-                        XposedBridge.log(">>> MODIFIED: " + truncate(mod, 2000));
-                        param.setResult(mod);
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    String json = (String) param.args[0];
+                    if (json == null || json.length() < 20) return;
+                    if (!json.contains("version") && !json.contains("update") && !json.contains("force") && !json.contains("valid")) return;
+
+                    XposedBridge.log("Gson.fromJson: " + truncate(json, 3000));
+                    String mod = modifyJson(json);
+                    if (!mod.equals(json)) {
+                        XposedBridge.log(">>> MODIFIED Gson: " + truncate(mod, 3000));
+                        param.args[0] = mod;
                     }
                 }
             });
-            XposedBridge.log("✓ Hooked okio.BufferedSource.readUtf8");
-        } catch (Throwable t) { XposedBridge.log("✗ okio.BufferedSource: " + t.getMessage()); }
+            XposedBridge.log("✓ Hooked Gson.fromJson");
+        } catch (Throwable t) { XposedBridge.log("✗ Gson (mungkin obfuscate): " + t.getMessage()); }
+
+        // 3. Hook getter JSONObject (sebagai lapisan pengaman terakhir)
+        String[] getters = {"getBoolean", "optBoolean"};
+        for (String g : getters) {
+            try {
+                XposedHelpers.findAndHookMethod("org.json.JSONObject", cl, g, String.class, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        String name = (String) param.args[0];
+                        Object res = param.getResult();
+                        if (res instanceof Boolean && (Boolean) res) {
+                            if (name.contains("update") || name.contains("force") || name.contains("valid")) {
+                                XposedBridge.log("BYPASS GETTER: " + name + " -> false");
+                                param.setResult(false);
+                            }
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {}
+        }
+        XposedBridge.log("Hook selesai");
     }
 
     private String truncate(String s, int len) {
@@ -117,6 +118,7 @@ public class MainHook implements IXposedHookLoadPackage {
             .replaceAll("\"is_version_valid\"\\s*:\\s*false", "\"is_version_valid\":true")
             .replaceAll("\"valid\"\\s*:\\s*false", "\"valid\":true")
             .replaceAll("\"min_version\"\\s*:\\s*\"[^\"]*\"", "\"min_version\":\"1.0.0\"")
-            .replaceAll("\"minVersion\"\\s*:\\s*\"[^\"]*\"", "\"minVersion\":\"1.0.0\"");
+            .replaceAll("\"minVersion\"\\s*:\\s*\"[^\"]*\"", "\"minVersion\":\"1.0.0\"")
+            .replaceAll("\"required_version\"\\s*:\\s*\"[^\"]*\"", "\"required_version\":\"1.0.0\"");
     }
 }
